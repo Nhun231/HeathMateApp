@@ -1,0 +1,199 @@
+import React, { useEffect, useState } from 'react';
+import { View, Text, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
+import axios from 'axios';
+import WaterChart from '../components/WaterChart';
+import { PUBLIC_SERVER_ENDPOINT } from '@env';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { Picker } from '@react-native-picker/picker';
+
+const FILTER_OPTIONS = [
+  { label: '7 ngày', value: 'week' },
+  { label: '30 ngày', value: 'month' },
+  { label: '365 ngày', value: 'year' },
+];
+
+export default function WaterDetailScreen({ navigation }) {
+  const [waterHistory, setWaterHistory] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState('week');
+  const [showPicker, setShowPicker] = useState(false);
+
+  useEffect(() => {
+    const fetchWaterHistory = async () => {
+      setLoading(true);
+      try {
+        const res = await axios.get(`${PUBLIC_SERVER_ENDPOINT}/water/get-report?filter=${filter}`);
+        setWaterHistory(res.data.report);
+      } catch (e) {
+        setWaterHistory([]);
+        console.log(e);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchWaterHistory();
+  }, [filter]);
+
+  if (loading) return <Text>Loading...</Text>;
+  if (!waterHistory.length) return <Text>No data</Text>;
+
+  const startWater = waterHistory[0].consumed;
+  const currentWater = waterHistory[waterHistory.length - 1].consumed;
+  const waterChange = (currentWater - startWater).toFixed(1);
+
+  // Sort history by newest first
+  const sortedHistory = [...waterHistory].sort((a, b) => new Date(b.date) - new Date(a.date));
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#10b981' }}>
+      {/* Header */}
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.headerLeft}>
+          <Ionicons name="arrow-back" size={28} color="white" />
+        </TouchableOpacity>
+        <Text style={styles.headerText}>Theo dõi nước</Text>
+        <View style={styles.headerRight}>
+          <TouchableOpacity onPress={() => setShowPicker(!showPicker)} style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Text style={styles.filterTextSmall}>{FILTER_OPTIONS.find(opt => opt.value === filter)?.label || '7 ngày'}</Text>
+            <Ionicons name="chevron-down" size={14} color="white" />
+          </TouchableOpacity>
+        </View>
+      </View>
+      {showPicker && (
+        <View style={styles.pickerContainer}>
+          <Picker
+            selectedValue={filter}
+            onValueChange={value => {
+              setFilter(value);
+              setShowPicker(false);
+            }}
+            style={{ color: '#10b981', backgroundColor: 'white' }}
+            dropdownIconColor="#10b981"
+          >
+            {FILTER_OPTIONS.map(opt => (
+              <Picker.Item key={opt.value} label={opt.label} value={opt.value} />
+            ))}
+          </Picker>
+        </View>
+      )}
+      <ScrollView style={[styles.content, { flex: 1, minHeight: '100%' }]} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
+      
+        {/* Chart */}
+        <View style={styles.card}>
+          <WaterChart waterHistory={waterHistory} />
+        </View>
+        {/* History Card */}
+        <View style={styles.card}>
+          <Text style={{ fontWeight: 'bold', marginBottom: 8 }}>Lịch sử</Text>
+          {sortedHistory.map((item, idx) => (
+            <View key={idx} style={styles.historyRow}>
+              <Text style={styles.historyDate}>{item.date}</Text>
+              <Text style={styles.historyWeight}>{item.consumed} ml</Text>
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: {
+    backgroundColor: '#10b981',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 36,
+    paddingBottom: 16,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+  },
+  headerLeft: {
+    width: 40,
+    alignItems: 'flex-start',
+  },
+  headerText: {
+    color: 'white',
+    fontSize: 20,
+    fontWeight: 'bold',
+    flex: 1,
+    textAlign: 'center',
+  },
+  headerRight: {
+    width: 80,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  filterText: {
+    color: 'white',
+    fontSize: 16,
+    marginRight: 4,
+  },
+  filterTextSmall: {
+    color: 'white',
+    fontSize: 13,
+    marginRight: 2,
+  },
+  pickerContainer: {
+    backgroundColor: 'white',
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    marginHorizontal: 16,
+    marginTop: -8,
+    zIndex: 10,
+  },
+  content: {
+    flex: 1,
+    padding: 16,
+    backgroundColor: '#f9fafb',
+  },
+  card: {
+    backgroundColor: 'white',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#1f2937',
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  summaryText: {
+    fontSize: 15,
+    color: '#374151',
+  },
+  boldText: {
+    fontWeight: 'bold',
+    color: '#374151',
+  },
+  historyRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginVertical: 4,
+    paddingVertical: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f3f4f6',
+  },
+  historyDate: {
+    color: '#6b7280',
+    fontSize: 14,
+  },
+  historyWeight: {
+    color: '#1f2937',
+    fontWeight: 'bold',
+    fontSize: 15,
+  },
+}); 
