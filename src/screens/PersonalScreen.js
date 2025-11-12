@@ -18,9 +18,13 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import axios from "../api/axios";
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { BarChart } from 'react-native-chart-kit';
 
 import WeightChart from '../components/WeightChart';
 import { useNavigation } from '@react-navigation/native';
+
+const screenWidth = Dimensions.get('window').width;
 
 function convertTo24Hour(time12h) {
   // Expects "05:09 PM"
@@ -43,6 +47,11 @@ export default function PersonalScreen({ route }) {
 
     const [waterData, setWaterData] = useState({ consumed: 0, target: 2000, history: [] });
     const [isLoadingWater, setIsLoadingWater] = useState(false);
+
+    const [steps, setSteps] = useState(0);
+    const [calories, setCalories] = useState(0);
+    const [hourData, setHourData] = useState(Array(24).fill(0));
+    const todayKey = new Date().toISOString().slice(0, 10);
 
     // const incrementWater = () => setWaterIntake((prev) => prev + 250);
     // const decrementWater = () => setWaterIntake((prev) => Math.max(0, prev - 250));
@@ -78,7 +87,37 @@ export default function PersonalScreen({ route }) {
       };
       fetchWaterData();
     }, []);
+    useEffect(() => {
+  const loadTodaySteps = async () => {
+    try {
+      const json = await AsyncStorage.getItem(`day_${todayKey}`);
+      if (json) {
+        const data = JSON.parse(json);
+        setSteps(data.steps || 0);
+        setCalories(data.calories || 0);
+        setHourData(
+          Array.isArray(data.hourData) && data.hourData.length === 24
+            ? data.hourData
+            : Array(24).fill(0)
+        );
+      }
+    } catch (err) {
+      console.log('Error loading step data:', err);
+    }
+  };
 
+  loadTodaySteps();
+  const interval = setInterval(loadTodaySteps, 3000);
+  const unsubscribe = navigation.addListener('focus', loadTodaySteps);
+  return () => {
+    clearInterval(interval);
+    unsubscribe();
+  };
+}, [todayKey, navigation]);
+
+    const safeHourData = hourData.map((v) => (Number.isFinite(v) && v >= 0 ? v : 0));
+    const chartHourData = safeHourData.every(v => v === 0) ? [0, ...safeHourData.slice(1)] : safeHourData;
+    
     const modifyWater = async (amount) => {
       if (amount < 0 && waterData.consumed < Math.abs(amount)) return; // Prevent negative total
       try {
@@ -284,7 +323,54 @@ export default function PersonalScreen({ route }) {
                         </View>
                     </TouchableOpacity>
                 </View>
+                <TouchableOpacity activeOpacity={0.8} onPress={() => navigation.navigate('StepHistoryScreen')}>
+                    <View style={styles.section}>
+                        <View style={styles.sectionHeader}>
+                            <Text style={styles.sectionTitle}>Bước chân hôm nay</Text>
+                            <Ionicons name="ellipsis-horizontal" size={20} color="#9ca3af" />
+                        </View>
 
+                        <View style={styles.card}>
+                            <View style={styles.stepStats}>
+                                <View style={styles.stepStatItem}>
+                                    <Text style={styles.stepStatValue}>👣 {steps.toLocaleString()}</Text>
+                                    <Text style={styles.stepStatLabel}>Bước chân</Text>
+                                </View>
+                                <View style={styles.stepStatItem}>
+                                    <Text style={styles.stepStatValue}>🔥 {calories.toFixed(0)}</Text>
+                                    <Text style={styles.stepStatLabel}>Kcal</Text>
+                                </View>
+                            </View>
+
+                            {/* 24h Bar Chart */}
+                            <View style={styles.stepChartContainer}>
+                                <BarChart
+                                    data={{
+                                        labels: Array.from({ length: 24 }, (_, i) => (i % 4 === 0 ? `${i}h` : '')),
+                                        datasets: [{ data: chartHourData }],
+                                    }}
+                                    width={screenWidth -64}
+                                    height={180}
+                                    fromZero
+                                    withInnerLines={false}
+                                    withHorizontalLabels={false}
+                                    showValuesOnTopOfBars={false}
+                                    chartConfig={{
+                                        backgroundGradientFrom: '#fff',
+                                        backgroundGradientTo: '#fff',
+                                        fillShadowGradient: '#3ECF8C',
+                                        fillShadowGradientOpacity: 0.9,
+                                        color: () => '#3ECF8C',
+                                        labelColor: () => '#aaa',
+                                        barPercentage: 0.25,
+                                        decimalPlaces: 0,
+                                    }}
+                                    style={{ borderRadius: 12 }}
+                                />
+                            </View>
+                        </View>
+                    </View>
+                </TouchableOpacity>
                 {/* Chat Section */}
                 <View style={styles.section}>
                     <View style={styles.sectionHeader}>
@@ -647,5 +733,28 @@ const styles = StyleSheet.create({
         color: '#06b6d4',
         marginBottom: 8,
         textAlign: 'center',
+    },
+    stepStats: {
+        flexDirection: 'row',
+        justifyContent: 'space-around',
+        marginBottom: 20,
+    },
+    stepStatItem: {
+        alignItems: 'center',
+    },
+    stepStatValue: {
+        fontSize: 24,
+        fontWeight: 'bold',
+        color: '#1f2937',
+    },
+    stepStatLabel: {
+        fontSize: 14,
+        color: '#9ca3af',
+        marginTop: 4,
+    },
+    stepChartContainer: {
+        alignItems: 'center',
+        marginTop: 8,
+        marginLeft: -55,
     },
 });

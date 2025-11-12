@@ -24,6 +24,7 @@ import ChatListScreen from './src/screens/ChatListScreen.js';
 import ChatScreen from './src/screens/ChatScreen.js';
 import SelectExpertScreen from './src/screens/SelectExpertScreen.js';
 import axios from 'axios';
+import StepHistoryScreen from './src/screens/StepHistoryScreen.js';
 const Stack = createNativeStackNavigator();
 export default function App() {
   return (
@@ -80,6 +81,7 @@ function AppWithAuth() {
                   <Stack.Screen name="ChatList" component={ChatListScreen} />
                   <Stack.Screen name="Chat" component={ChatScreen} />
                   <Stack.Screen name="SelectExpert" component={SelectExpertScreen} />
+                  <Stack.Screen name="StepHistoryScreen" component={StepHistoryScreen} />
                 </>
             ) : (
                 <>
