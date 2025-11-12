@@ -13,6 +13,7 @@ import { BarChart, LineChart } from "react-native-chart-kit";
 import axios from "../api/axios";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+
 const screenWidth = Dimensions.get("window").width;
 
 export default function StepHistoryScreen() {
@@ -23,9 +24,11 @@ export default function StepHistoryScreen() {
   const [weekData, setWeekData] = useState([]);
   const [weightUser, setWeightUser] = useState(60);
 
-  const lastSensorValue = useRef(0);
-  const sessionStartSteps = useRef(0);
+  // Tracking references
+  const lastFitnessSteps = useRef(0); 
+  const realtimeSteps = useRef(0); 
   const isInitialized = useRef(false);
+  
   const todayKey = new Date().toISOString().slice(0, 10);
 
   const fetchUserWeight = async () => {
@@ -51,6 +54,7 @@ export default function StepHistoryScreen() {
         steps: 0,
         calories: 0,
         hourData: Array(24).fill(0),
+        lastFitnessSteps: 0, 
       };
 
       if (existingData) {
@@ -93,10 +97,12 @@ export default function StepHistoryScreen() {
         setSteps(totalSteps);
         setCalories(totalCalories);
         setHourData(hours);
+        lastFitnessSteps.current = data.lastFitnessSteps || 0;
       } else {
         setSteps(0);
         setCalories(0);
         setHourData(Array(24).fill(0));
+        lastFitnessSteps.current = 0;
       }
     } catch (err) {
       console.log("Không thể load dữ liệu hôm nay:", err);
@@ -127,51 +133,61 @@ export default function StepHistoryScreen() {
     }
   };
 
+  const saveLastFitnessSteps = async (fitnessSteps) => {
+    try {
+      const key = `day_${todayKey}`;
+      const json = await AsyncStorage.getItem(key);
+      const data = json ? JSON.parse(json) : {
+        steps: 0,
+        calories: 0,
+        hourData: Array(24).fill(0),
+        lastFitnessSteps: 0,
+      };
+      
+      data.lastFitnessSteps = fitnessSteps;
+      await AsyncStorage.setItem(key, JSON.stringify(data));
+      lastFitnessSteps.current = fitnessSteps;
+    } catch (err) {
+      console.log("Lỗi lưu lastFitnessSteps:", err);
+    }
+  };
   const initializePedometer = async () => {
     try {
       const available = await Pedometer.isAvailableAsync();
-
       if (!available) {
         console.log("Pedometer không khả dụng trên thiết bị này");
-        return null;
+        return;
       }
-
+      const hasInitialized = await AsyncStorage.getItem('pedometer_initialized');
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
       const now = new Date();
 
-      // Get all steps from start of day to now
+      // Lấy tổng step từ Fitness hôm nay
       const result = await Pedometer.getStepCountAsync(startOfDay, now);
-      const todayStepsFromSystem = result.steps || 0;
-      sessionStartSteps.current = todayStepsFromSystem;
-      lastSensorValue.current = todayStepsFromSystem;
-      isInitialized.current = true;
-      await syncWithSystemStep(todayStepsFromSystem);
+      const currentFitnessSteps = result.steps || 0;
 
-      return todayStepsFromSystem;
+      if (!hasInitialized) {
+        lastFitnessSteps.current = currentFitnessSteps;
+        await saveLastFitnessSteps(currentFitnessSteps);
+        await AsyncStorage.setItem('pedometer_initialized', 'true');
+        setSteps(0);
+        setCalories(0);
+        setHourData(Array(24).fill(0));
+      } else {
+        const delta = currentFitnessSteps - lastFitnessSteps.current;
+        
+        if (delta > 0) {
+          const hour = new Date().getHours();
+          await saveTodayData(delta, hour);
+        }
+        lastFitnessSteps.current = currentFitnessSteps;
+        await saveLastFitnessSteps(currentFitnessSteps);
+      }
+
+      isInitialized.current = true;
     } catch (error) {
       console.log("Lỗi khởi tạo pedometer:", error);
-      return null;
-    }
-  };
-
-  // synchronous with system step count
-  const syncWithSystemStep = async (systemSteps) => {
-    try {
-      const key = `day_${todayKey}`;
-      const json = await AsyncStorage.getItem(key);
-      const stored = json
-        ? JSON.parse(json)
-        : { steps: 0, hourData: Array(24).fill(0), calories: 0 };
-      const savedSteps = stored.steps || 0;
-
-      if (systemSteps > savedSteps) {
-        const delta = systemSteps - savedSteps;
-        const hour = new Date().getHours();
-        await saveTodayData(delta, hour);
-      }
-    } catch (e) {
-      console.log("Sync lỗi:", e);
     }
   };
 
@@ -182,22 +198,16 @@ export default function StepHistoryScreen() {
       await fetchUserWeight();
       await loadTodayData();
       await loadWeekData();
-
-      // Khởi tạo pedometer và lấy giá trị ban đầu
-      const todayStepsFromSystem = await initializePedometer();
-
-      // Khi đang mở app, tiếp tục theo dõi realtime nếu người dùng di chuyển
+      await initializePedometer();
       subscription = Pedometer.watchStepCount(async (result) => {
         if (!isInitialized.current) return;
-
-        const totalStepsToday = sessionStartSteps.current + result.steps;
-        const delta = totalStepsToday - lastSensorValue.current;
-
-        if (delta <= 0) return;
-        lastSensorValue.current = totalStepsToday;
-
-        const hour = new Date().getHours();
-        await saveTodayData(delta, hour);
+        const newRealtimeSteps = result.steps;
+        const delta = newRealtimeSteps - realtimeSteps.current;
+        if (delta > 0) {
+          realtimeSteps.current = newRealtimeSteps;
+          const hour = new Date().getHours();
+          await saveTodayData(delta, hour);
+        }
       });
     };
 
@@ -207,16 +217,25 @@ export default function StepHistoryScreen() {
       if (subscription) {
         subscription.remove();
       }
+      
+      const syncOnClose = async () => {
+        try {
+          const startOfDay = new Date();
+          startOfDay.setHours(0, 0, 0, 0);
+          const now = new Date();
+          const result = await Pedometer.getStepCountAsync(startOfDay, now);
+          await saveLastFitnessSteps(result.steps || 0);
+        } catch (e) {
+          console.log("Lỗi sync khi đóng app:", e);
+        }
+      };
+      
+      syncOnClose();
     };
   }, [weightUser]);
 
-  // 🔹 Reload khi quay lại tab
   useEffect(() => {
-    const reload = async () => {
-      await loadTodayData();
-      await loadWeekData();
-    };
-    reload();
+    realtimeSteps.current = 0;
   }, []);
 
   const safeHourData = hourData.map((v) =>
@@ -233,19 +252,17 @@ export default function StepHistoryScreen() {
     ? [0, ...safeWeekData.slice(1)]
     : safeWeekData;
 
-  // UI
   return (
     <ScrollView style={styles.container}>
       <TouchableOpacity
         style={styles.backButton}
-        onPress={() =>
-          navigation.goBack()
-        }
+        onPress={() => navigation.goBack()}
       >
         <Ionicons name="arrow-back" size={24} color="#3ECF8C" />
         <Text style={styles.backText}>Quay lại</Text>
       </TouchableOpacity>
-      {/* 🔸 Hôm nay */}
+
+      {/* Hôm nay */}
       <View style={styles.todayCard}>
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Hôm nay</Text>
@@ -253,7 +270,6 @@ export default function StepHistoryScreen() {
           <Text style={styles.value}>🔥 {calories.toFixed(2)} kcal</Text>
         </View>
 
-        {/* Biểu đồ mini 24h */}
         <View style={{ flex: 1, alignItems: "flex-end" }}>
           <BarChart
             data={{
@@ -284,7 +300,7 @@ export default function StepHistoryScreen() {
         </View>
       </View>
 
-      {/* 🔸 7 ngày gần nhất */}
+      {/* 7 ngày gần nhất */}
       <View style={styles.weekSection}>
         <Text style={styles.title}>7 ngày gần nhất</Text>
         <LineChart
