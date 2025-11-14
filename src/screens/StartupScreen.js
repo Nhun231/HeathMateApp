@@ -17,13 +17,18 @@ export default function StartupScreen({ navigation }) {
         }
       } catch (error) {
         if (error.response && error.response.status === 401) {
-          await logout();
+          try {
+            await logout();
+          } catch (e) {
+            console.log("Logout failed:", e);
+          }
           navigation.replace('Login');
         } else {
           navigation.replace('InitialCalculateScreen');
         }
+      } 
     };
-  }
+
     checkCalculateData();
   }, [navigation, logout]);
 

@@ -3,6 +3,8 @@ import axios from "../api/axios";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Alert } from "react-native";
 import jwtDecode from "jwt-decode";
+import axios1 from "axios";
+import * as Notifications from 'expo-notifications';
 
 const AuthContext = createContext(undefined);
 
@@ -20,6 +22,51 @@ const AuthProvider = ({ children, initialAuth = null }) => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const alertShownRef = useRef(false);
 
+  // Global variable cho Expo Token hiện tại
+  const [currentExpoPushToken, setCurrentExpoPushToken] = useState(null);
+
+  const BASE_URL = "http://192.168.1.5:9999/v1"; //đổi sang dùng url deploy
+
+  const checkAndSyncExpoToken = async (accessToken) => {
+    try {
+      if (!accessToken) return;
+
+      // Xin quyền và lấy token hiện tại từ thiết bị
+      const { status } = await Notifications.requestPermissionsAsync();
+      if (status !== "granted") {
+        console.log("❌ Notification permission not granted");
+        return;
+      }
+
+      const token = (await Notifications.getExpoPushTokenAsync()).data;
+      console.log("📱 Expo Token hiện tại:", token);
+      setCurrentExpoPushToken(token);
+
+      // Lấy token đang lưu trên server
+      const fullUrl = `${BASE_URL}/water-reminder/reminder-schedule`;
+      const res = await axios1.get(fullUrl, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const savedToken = res.data?.expoPushToken;
+      console.log("💾 Token lưu trên server:", savedToken);
+
+      // Nếu khác nhau → cập nhật
+      if (token && token !== savedToken) {
+        console.log("⚠️ Token khác nhau, tiến hành cập nhật...");
+        await axios.patch(
+          `${BASE_URL}/water-reminder/update-token`,
+          { expoPushToken: token },
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        console.log("Expo Token đã được đồng bộ với server");
+      } else {
+        console.log("Token trùng khớp, không cần cập nhật");
+      }
+    } catch (err) {
+      console.log("Lỗi khi đồng bộ Expo Token:", err.message);
+    }
+  };
+
   // Set token from AsyncStorage on mount (only if no initial auth provided)
   useEffect(() => {
     if (!initialAuth) {
@@ -30,6 +77,7 @@ const AuthProvider = ({ children, initialAuth = null }) => {
             const decodedUser = jwtDecode(storedToken);
             setAuth({ accessToken: storedToken, user: decodedUser });
             setIsLoggedIn(true);
+            await checkAndSyncExpoToken(storedToken);
           } catch (e) {
             console.log("Invalid stored token", e);
             await AsyncStorage.removeItem("accessToken");
@@ -66,37 +114,28 @@ const AuthProvider = ({ children, initialAuth = null }) => {
         if (originalRequest._retry) {
           return Promise.reject(error);
         }
-        if (
-          error.response?.status === 401
-        ) {
-          if (isRefreshing) {
-            return Promise.reject(error);
-          }
+        if (error.response?.status === 401) {
+          if (isRefreshing) return Promise.reject(error);
           setIsRefreshing(true);
           originalRequest._retry = true;
           try {
-            // call to refresh Refresh token - POST with body (like web app)
             const refreshToken = await AsyncStorage.getItem("refreshToken");
-            if (!refreshToken) {
-              throw new Error("No refresh token available");
-            }
-            const response = await axios.post('/auth/refresh-token', {
-              refreshToken: refreshToken,
-            });
+            if (!refreshToken) throw new Error("No refresh token available");
+            const response = await axios.post('/auth/refresh-token', { refreshToken });
             setIsRefreshing(false);
-            // Save new access and refresh tokens
+
             const newAccessToken = response.data.accessToken;
             const newRefreshToken = response.data.refreshToken;
             await AsyncStorage.setItem("accessToken", newAccessToken);
             await AsyncStorage.setItem("refreshToken", newRefreshToken);
-            // Update auth state
+
             try {
               const decodedUser = jwtDecode(newAccessToken);
               setAuth({ accessToken: newAccessToken, user: decodedUser });
-            } catch (e) {
+            } catch {
               setAuth({ accessToken: newAccessToken, user: null });
             }
-            // Retry failed request
+
             originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
             return axios(originalRequest);
           } catch (refreshError) {
@@ -105,18 +144,17 @@ const AuthProvider = ({ children, initialAuth = null }) => {
             if (!alertShownRef.current) {
               alertShownRef.current = true;
               Alert.alert(
-                "Session Expired",
-                "This account is offline too long! Please try to login again.",
+                "Phiên đã hết hạn!",
+                "Tài khoản này đã offline quá lâu! Vui lòng đăng nhập lại.",
                 [
                   {
                     text: "OK",
-                    onPress: () => {
+                    onPress: async () => {
                       alertShownRef.current = false;
-                      // Clear auth state and navigate to login screen
                       setAuth({ accessToken: null, user: null });
                       setIsLoggedIn(false);
-                      AsyncStorage.removeItem("accessToken");
-                      AsyncStorage.removeItem("refreshToken");
+                      await AsyncStorage.removeItem("accessToken");
+                      await AsyncStorage.removeItem("refreshToken");
                     },
                   },
                 ]
@@ -134,14 +172,40 @@ const AuthProvider = ({ children, initialAuth = null }) => {
   }, [isRefreshing]);
 
   const logout = async () => {
+    try {
+      const token = currentExpoPushToken;
+      const accessToken = await AsyncStorage.getItem("accessToken");
+      // Chỉ xóa token trên server nếu token hiện tại trùng với token server
+      if (token && accessToken) {
+        await axios1.patch(
+          `${BASE_URL}/water-reminder/clear-token`,
+          { expoPushToken: token },
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        console.log("Expo Token cleared on server for current device");
+      }
+    } catch (err) {
+      console.log("Failed to clear Expo Token on logout:", err.message);
+    }
+
+    // Clear local state
     setAuth({ accessToken: null, user: null });
     setIsLoggedIn(false);
+    setCurrentExpoPushToken(null);
     await AsyncStorage.removeItem("accessToken");
     await AsyncStorage.removeItem("refreshToken");
   };
 
   return (
-    <AuthContext.Provider value={{ ...auth, setAuth, logout, isLoggedIn, setIsLoggedIn }}>
+    <AuthContext.Provider value={{
+      ...auth,
+      setAuth,
+      logout,
+      isLoggedIn,
+      setIsLoggedIn,
+      currentExpoPushToken,
+      setCurrentExpoPushToken
+    }}>
       {children}
     </AuthContext.Provider>
   );

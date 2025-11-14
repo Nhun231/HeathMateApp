@@ -1,4 +1,3 @@
-// TimePickerModal.js - Dual ring hour picker + minute step picker with keyboard input and validation
 import React, { useState, useEffect } from 'react';
 import {
     View,
@@ -14,10 +13,9 @@ import {
     TouchableWithoutFeedback,
     Keyboard,
 } from 'react-native';
-import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 
-const { width, height } = Dimensions.get('window');
+const { width } = Dimensions.get('window');
 const CLOCK_SIZE = 250;
 const CENTER = CLOCK_SIZE / 2;
 const HOUR_RADIUS = CENTER - 40;
@@ -28,7 +26,7 @@ const TimePickerModal = ({
     initialTime,
     onTimeChange,
     onCancel,
-    compareTime,
+    compareTime, // Prop này giờ sẽ trả về { success, message }
 }) => {
     const [mode, setMode] = useState('hour');
     const [hours, setHours] = useState('12');
@@ -36,13 +34,40 @@ const TimePickerModal = ({
     const [showKeyboard, setShowKeyboard] = useState(false);
 
     useEffect(() => {
-        if (initialTime) {
+        if (visible && initialTime) { // Chỉ cập nhật khi modal mở và có initialTime
             const [h, m] = initialTime.split(':');
-            setHours(h);
-            setMinutes(m);
+            setHours(h ?? '12');
+            setMinutes(m ?? '00');
             setMode('hour');
+            setShowKeyboard(false);
         }
-    }, [initialTime]);
+    }, [initialTime, visible]); // Chạy khi 'visible' đổi thành true
+
+    // Helper: validate and format time parts -> returns { valid, newTime, error }
+    const validateAndFormatTime = (hStr, mStr) => {
+        const hs = (hStr ?? '').toString().trim();
+        const ms = (mStr ?? '').toString().trim();
+
+        if (hs.length === 0 || ms.length === 0) {
+            return { valid: false, error: 'Vui lòng nhập đầy đủ giờ và phút' };
+        }
+        if (!/^\d+$/.test(hs) || !/^\d+$/.test(ms)) {
+            return { valid: false, error: 'Giờ và phút phải là số' };
+        }
+        const h = parseInt(hs, 10);
+        const m = parseInt(ms, 10);
+        if (isNaN(h) || isNaN(m)) {
+            return { valid: false, error: 'Giờ hoặc phút không hợp lệ' };
+        }
+        if (h < 0 || h > 23) {
+            return { valid: false, error: 'Giờ chỉ được trong khoảng từ 00 đến 23' };
+        }
+        if (m < 0 || m > 59) {
+            return { valid: false, error: 'Phút chỉ được trong khoảng từ 00 đến 59' };
+        }
+        const newTime = `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
+        return { valid: true, newTime };
+    };
 
     const handleHourSelect = (h) => {
         setHours(h.toString().padStart(2, '0'));
@@ -51,27 +76,90 @@ const TimePickerModal = ({
 
     const handleMinuteSelect = (m) => {
         const mm = m.toString().padStart(2, '0');
-        const newTime = `${hours}:${mm}`;
-        if (compareTime && !compareTime(newTime)) {
-            Alert.alert('Lỗi', 'Giờ dậy phải sau giờ ngủ.');
+        const { valid, newTime, error } = validateAndFormatTime(hours, mm);
+        if (!valid) {
+            Alert.alert('Lỗi', error);
             return;
         }
+
+        // === CẬP NHẬT LOGIC 1 ===
+        if (compareTime) {
+            const validationResult = compareTime(newTime);
+            if (validationResult && validationResult.success === false) {
+                Alert.alert('Thời gian không hợp lệ', validationResult.message || 'Lỗi không xác định.');
+                return; // Dừng lại
+            }
+        }
+        // =========================
+
         onTimeChange(newTime);
     };
 
     const handleConfirmKeyboard = () => {
-        const h = parseInt(hours);
-        const m = parseInt(minutes);
-        if (isNaN(h) || h < 0 || h > 23 || isNaN(m) || m < 0 || m > 59) {
-            Alert.alert('Lỗi', 'Giờ không hợp lệ.');
+        const { valid, newTime, error } = validateAndFormatTime(hours, minutes);
+        if (!valid) {
+            Alert.alert('Lỗi', error);
             return;
         }
-        const newTime = `${hours.padStart(2, '0')}:${minutes.padStart(2, '0')}`;
-        if (compareTime && !compareTime(newTime)) {
-            Alert.alert('Lỗi', 'Giờ dậy phải sau giờ ngủ.');
-            return;
+
+        // === CẬP NHẬT LOGIC 2 ===
+        if (compareTime) {
+            const validationResult = compareTime(newTime);
+            if (validationResult && validationResult.success === false) {
+                Alert.alert('Thời gian không hợp lệ', validationResult.message || 'Lỗi không xác định.');
+                return; // Dừng lại
+            }
         }
+        // =========================
+
         onTimeChange(newTime);
+        setShowKeyboard(false);
+    };
+
+    const handleOkPress = () => {
+        const { valid, newTime, error } = validateAndFormatTime(hours, minutes);
+        if (!valid) {
+            Alert.alert('Lỗi', error);
+            return;
+        }
+        
+        // === CẬP NHẬT LOGIC 3 ===
+        if (compareTime) {
+            const validationResult = compareTime(newTime);
+            if (validationResult && validationResult.success === false) {
+                Alert.alert('Thời gian không hợp lệ', validationResult.message || 'Lỗi không xác định.');
+                return; // Dừng lại
+            }
+        }
+        // =========================
+        
+        onTimeChange(newTime);
+    };
+
+    // sanitize input as user types (remove non-digits)
+    const onHoursChange = (text) => {
+        const filtered = text.replace(/\D/g, '').slice(0, 2); // only digits, max 2
+        setHours(filtered);
+    };
+    const onMinutesChange = (text) => {
+        const filtered = text.replace(/\D/g, '').slice(0, 2);
+        setMinutes(filtered);
+    };
+
+    // optional: pad on blur so UI shows 2 digits
+    const onHoursBlur = () => {
+        if (hours.length === 0) return;
+        const num = parseInt(hours, 10);
+        if (!isNaN(num)) {
+            setHours(num.toString().padStart(2, '0'));
+        }
+    };
+    const onMinutesBlur = () => {
+        if (minutes.length === 0) return;
+        const num = parseInt(minutes, 10);
+        if (!isNaN(num)) {
+            setMinutes(num.toString().padStart(2, '0'));
+        }
     };
 
     const renderHourClock = () => {
@@ -88,18 +176,19 @@ const TimePickerModal = ({
                 <TouchableOpacity
                     key={i}
                     onPress={() => handleHourSelect(i)}
+                    activeOpacity={0.7}
                     style={[
                         styles.clockNumber,
                         {
                             left: x - 15,
                             top: y - 15,
                             backgroundColor:
-                                parseInt(hours) === i ? '#673AB7' : 'transparent',
+                                parseInt(hours, 10) === i ? '#673AB7' : 'transparent',
                         },
                     ]}>
                     <Text
                         style={{
-                            color: parseInt(hours) === i ? '#fff' : '#333',
+                            color: parseInt(hours, 10) === i ? '#fff' : '#333',
                             fontWeight: 'bold',
                         }}>
                         {i}
@@ -122,18 +211,19 @@ const TimePickerModal = ({
                 <TouchableOpacity
                     key={i}
                     onPress={() => handleMinuteSelect(i)}
+                    activeOpacity={0.7}
                     style={[
                         styles.clockNumber,
                         {
                             left: x - 15,
                             top: y - 15,
                             backgroundColor:
-                                parseInt(minutes) === i ? '#673AB7' : 'transparent',
+                                parseInt(minutes, 10) === i ? '#673AB7' : 'transparent',
                         },
                     ]}>
                     <Text
                         style={{
-                            color: parseInt(minutes) === i ? '#fff' : '#333',
+                            color: parseInt(minutes, 10) === i ? '#fff' : '#333',
                             fontWeight: 'bold',
                         }}>
                         {i.toString().padStart(2, '0')}
@@ -170,17 +260,23 @@ const TimePickerModal = ({
                                     <TextInput
                                         style={styles.timeInput}
                                         value={hours}
-                                        onChangeText={setHours}
+                                        onChangeText={onHoursChange}
                                         keyboardType="numeric"
                                         maxLength={2}
+                                        onBlur={onHoursBlur}
+                                        placeholder="hh"
+                                        placeholderTextColor="#bbb"
                                     />
                                     <Text style={styles.separator}>:</Text>
                                     <TextInput
                                         style={styles.timeInput}
                                         value={minutes}
-                                        onChangeText={setMinutes}
+                                        onChangeText={onMinutesChange}
                                         keyboardType="numeric"
                                         maxLength={2}
+                                        onBlur={onMinutesBlur}
+                                        placeholder="mm"
+                                        placeholderTextColor="#bbb"
                                     />
                                 </View>
 
@@ -210,15 +306,7 @@ const TimePickerModal = ({
                                         if (showKeyboard) {
                                             handleConfirmKeyboard();
                                         } else {
-                                            const newTime = `${hours.padStart(2, '0')}:${minutes.padStart(
-                                                2,
-                                                '0'
-                                            )}`;
-                                            if (compareTime && !compareTime(newTime)) {
-                                                Alert.alert('Lỗi', 'Giờ dậy phải sau giờ ngủ.');
-                                                return;
-                                            }
-                                            onTimeChange(newTime);
+                                            handleOkPress();
                                         }
                                     }}>
                                     <Text

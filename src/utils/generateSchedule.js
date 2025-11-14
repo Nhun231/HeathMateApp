@@ -11,7 +11,7 @@ export const generateSchedule = (wakeUpTime, sleepTime, intervalMinutes) => {
     while (current < sleepTotalMin) {
         const h = Math.floor(current / 60).toString().padStart(2, '0');
         const m = (current % 60).toString().padStart(2, '0');
-        result.push({ time: `${h}:${m}`, amount: '250ml' });
+        result.push({ time: `${h}:${m}`, amount: 250 });
         current += intervalMinutes;
     }
 
