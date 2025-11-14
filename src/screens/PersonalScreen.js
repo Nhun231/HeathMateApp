@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, { useEffect, useState } from 'react';
 import {
     View,
     Text,
@@ -23,12 +23,12 @@ import WeightChart from '../components/WeightChart';
 import { useNavigation } from '@react-navigation/native';
 
 function convertTo24Hour(time12h) {
-  // Expects "05:09 PM"
-  const [time, modifier] = time12h.split(' ');
-  let [hours, minutes] = time.split(':');
-  if (hours === '12') hours = '00';
-  if (modifier === 'PM') hours = (parseInt(hours, 10) + 12).toString();
-  return `${hours.padStart(2, '0')}:${minutes.padStart(2, '0')}`;
+    // Expects "05:09 PM"
+    const [time, modifier] = time12h.split(' ');
+    let [hours, minutes] = time.split(':');
+    if (hours === '12') hours = '00';
+    if (modifier === 'PM') hours = (parseInt(hours, 10) + 12).toString();
+    return `${hours.padStart(2, '0')}:${minutes.padStart(2, '0')}`;
 }
 
 export default function PersonalScreen({ route }) {
@@ -65,30 +65,30 @@ export default function PersonalScreen({ route }) {
     }, []);
 
     useEffect(() => {
-      const fetchWaterData = async () => {
-        setIsLoadingWater(true);
-        try {
-          const res = await axios.get('/water');
-          setWaterData(res.data);
-        } catch (error) {
-          console.log('Error fetching water data:', error);
-        } finally {
-          setIsLoadingWater(false);
-        }
-      };
-      fetchWaterData();
+        const fetchWaterData = async () => {
+            setIsLoadingWater(true);
+            try {
+                const res = await axios.get('/water');
+                setWaterData(res.data);
+            } catch (error) {
+                console.log('Error fetching water data:', error);
+            } finally {
+                setIsLoadingWater(false);
+            }
+        };
+        fetchWaterData();
     }, []);
 
     const modifyWater = async (amount) => {
-      if (amount < 0 && waterData.consumed < Math.abs(amount)) return; // Prevent negative total
-      try {
-        const res = await axios.post('/water/add',
-          { amount: Math.abs(amount) }, // backend expects positive amount
-        );
-        setWaterData(res.data);
-      } catch (error) {
-        console.log('Error updating water intake:', error);
-      }
+        if (amount < 0 && waterData.consumed < Math.abs(amount)) return; // Prevent negative total
+        try {
+            const res = await axios.post('/water',
+                { amount: Math.abs(amount) }, // backend expects positive amount
+            );
+            setWaterData(res.data);
+        } catch (error) {
+            console.log('Error updating water intake:', error);
+        }
     };
 
     const incrementWater = () => modifyWater(250);
@@ -221,28 +221,30 @@ export default function PersonalScreen({ route }) {
                                 <Text style={styles.waterLabel}>Lượng nước bạn đã uống hôm nay</Text>
                                 {/* Last water time */}
                                 <Text style={styles.lastWaterTime}>
-                                    Lần cuối uống nước: {Array.isArray(waterData.history) && waterData.history.length > 0 && waterData.date
+                                    Lần cuối uống nước:{' '}
+                                    {Array.isArray(waterData.history) && waterData.history.length > 0 && waterData.date
                                         ? (() => {
                                             const last = waterData.history[0];
-                                            // Combine date and time, e.g., "2025-07-14 05:09 PM"
+                                            // Kết hợp ngày và giờ, ví dụ "2025-07-14 05:09 PM"
                                             const [year, month, day] = waterData.date.split('-');
                                             const [time, modifier] = last.time.split(' ');
                                             let [hours, minutes] = time.split(':');
+
                                             if (hours === '12') hours = '00';
                                             if (modifier === 'PM') hours = (parseInt(hours, 10) + 12).toString();
-                                            // Create a Date object in UTC
-                                            const utcDate = new Date(Date.UTC(
-                                              Number(year),
-                                              Number(month) - 1,
-                                              Number(day),
-                                              Number(hours),
-                                              Number(minutes)
-                                            ));
-                                            // Add 7 hours for GMT+7
-                                            const gmt7 = new Date(utcDate.getTime());
-                                            // Format as "HH:mm DD/MM/YYYY"
+
+                                            // Tạo Date object trực tiếp 
+                                            const localDate = new Date(
+                                                Number(year),
+                                                Number(month) - 1,
+                                                Number(day),
+                                                Number(hours),
+                                                Number(minutes)
+                                            );
+
+                                            // Format ra dạng "HH:mm DD/MM/YYYY"
                                             const pad = n => n.toString().padStart(2, '0');
-                                            return `${pad(gmt7.getHours())}:${pad(gmt7.getMinutes())} ${pad(gmt7.getDate())}/${pad(gmt7.getMonth() + 1)}/${pad(gmt7.getFullYear())}`;
+                                            return `${pad(localDate.getHours())}:${pad(localDate.getMinutes())} ${pad(localDate.getDate())}/${pad(localDate.getMonth() + 1)}/${pad(localDate.getFullYear())}`;
                                         })()
                                         : '--'}
                                 </Text>
@@ -291,8 +293,8 @@ export default function PersonalScreen({ route }) {
                         <Text style={styles.sectionTitle}>Chat với chuyên gia</Text>
                     </View>
 
-                    <TouchableOpacity 
-                        activeOpacity={0.8} 
+                    <TouchableOpacity
+                        activeOpacity={0.8}
                         onPress={() => navigation.navigate('ChatList')}
                         style={styles.card}
                     >
